@@ -70,7 +70,7 @@ class _DebtScreenState extends State<DebtScreen> with SingleTickerProviderStateM
         _isLoading = false;
       });
     } catch (e) {
-      print('Erreur chargement clients: $e');
+      debugPrint('Erreur chargement clients: $e');
       setState(() {
         _isLoading = false;
       });

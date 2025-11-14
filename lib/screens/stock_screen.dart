@@ -57,7 +57,7 @@ class _StockScreenState extends State<StockScreen> {
         _isLoading = false;
       });
     } catch (e) {
-      print('Erreur chargement: $e');
+      debugPrint('Erreur chargement: $e');
       setState(() {
         _isLoading = false;
       });
@@ -120,7 +120,7 @@ class _StockScreenState extends State<StockScreen> {
         );
       }
     } catch (e) {
-      print('Erreur ajout: $e');
+      debugPrint('Erreur ajout: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -322,7 +322,7 @@ class _StockScreenState extends State<StockScreen> {
                         );
                       }
                     } catch (e) {
-                      print('Erreur modification: $e');
+                      debugPrint('Erreur modification: $e');
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
@@ -497,7 +497,7 @@ class _StockScreenState extends State<StockScreen> {
                   );
                 }
               } catch (e) {
-                print('Erreur suppression: $e');
+                debugPrint('Erreur suppression: $e');
                 if (mounted) {
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(

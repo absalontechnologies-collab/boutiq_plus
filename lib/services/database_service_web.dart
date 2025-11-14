@@ -176,6 +176,22 @@ class DatabaseService {
     }
   }
 
+  static Future<List<Map<String, dynamic>>> getSalesByDateRange(String startIso, String endIso) async {
+    final sales = await getSales();
+    DateTime start = DateTime.parse(startIso);
+    DateTime end = DateTime.parse(endIso);
+    final filtered = <Map<String, dynamic>>[];
+    for (var s in sales) {
+      try {
+        final d = DateTime.parse(s['date']);
+        if (!d.isBefore(start) && !d.isAfter(end)) {
+          filtered.add(s);
+        }
+      } catch (_) {}
+    }
+    return filtered;
+  }
+
   static Future<double> getTotalSalesByPeriod(String startIso, String endIso) async {
     final sales = await getSales();
     DateTime start = DateTime.parse(startIso);
