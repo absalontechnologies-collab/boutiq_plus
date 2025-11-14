@@ -11,10 +11,10 @@ class DatabaseService {
   // Products (original)
   // -----------------------
 
-  static Future<int> addProduct(String name, int quantity) async {
+  static Future<int> addProduct(String name, int quantity, [double? price]) async {
     final products = await getProducts();
     final nextId = (products.isEmpty) ? 1 : (products.map((p) => p['id'] as int).reduce((a, b) => a > b ? a : b) + 1);
-    final item = {'id': nextId, 'name': name, 'quantity': quantity};
+    final item = {'id': nextId, 'name': name, 'quantity': quantity, 'price': price};
     products.add(item);
     html.window.localStorage[_productsKey] = jsonEncode(products);
     return nextId;
@@ -38,12 +38,13 @@ class DatabaseService {
     return 1;
   }
 
-  static Future<int> updateProduct(int id, String name, int quantity) async {
+  static Future<int> updateProduct(int id, String name, int quantity, [double? price]) async {
     final products = await getProducts();
     for (var p in products) {
       if (p['id'] == id) {
         p['name'] = name;
         p['quantity'] = quantity;
+        p['price'] = price;
         break;
       }
     }

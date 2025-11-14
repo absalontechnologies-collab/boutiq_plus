@@ -23,7 +23,8 @@ class DatabaseService {
           CREATE TABLE IF NOT EXISTS products(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT,
-            quantity INTEGER
+            quantity INTEGER,
+            price REAL
           )
         ''');
 
@@ -68,9 +69,16 @@ class DatabaseService {
           CREATE TABLE IF NOT EXISTS products(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT,
-            quantity INTEGER
+            quantity INTEGER,
+            price REAL
           )
         ''');
+        // Add price column if not exists (migration for existing DBs)
+        try {
+          await db.execute('ALTER TABLE products ADD COLUMN price REAL');
+        } catch (_) {
+          // Column already exists
+        }
 
         await db.execute('''
           CREATE TABLE IF NOT EXISTS clients(
@@ -114,9 +122,9 @@ class DatabaseService {
   // Products (original)
   // -----------------------
 
-  static Future<int> addProduct(String name, int quantity) async {
+  static Future<int> addProduct(String name, int quantity, [double? price]) async {
     final db = await database;
-    return await db.insert('products', {'name': name, 'quantity': quantity});
+    return await db.insert('products', {'name': name, 'quantity': quantity, 'price': price});
   }
 
   static Future<List<Map<String, dynamic>>> getProducts() async {
@@ -129,11 +137,11 @@ class DatabaseService {
     return await db.delete('products', where: 'id = ?', whereArgs: [id]);
   }
 
-  static Future<int> updateProduct(int id, String name, int quantity) async {
+  static Future<int> updateProduct(int id, String name, int quantity, [double? price]) async {
     final db = await database;
     return await db.update(
       'products',
-      {'name': name, 'quantity': quantity},
+      {'name': name, 'quantity': quantity, 'price': price},
       where: 'id = ?',
       whereArgs: [id],
     );

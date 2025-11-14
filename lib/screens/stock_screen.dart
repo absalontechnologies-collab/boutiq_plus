@@ -14,6 +14,7 @@ class _StockScreenState extends State<StockScreen> {
 
   final TextEditingController nameController = TextEditingController();
   final TextEditingController qtyController = TextEditingController();
+  final TextEditingController priceController = TextEditingController();
   final TextEditingController searchController = TextEditingController();
   
   bool _isSaving = false;
@@ -33,6 +34,7 @@ class _StockScreenState extends State<StockScreen> {
   void dispose() {
     nameController.dispose();
     qtyController.dispose();
+    priceController.dispose();
     searchController.dispose();
     super.dispose();
   }
@@ -72,7 +74,9 @@ class _StockScreenState extends State<StockScreen> {
 
     String name = nameController.text.trim();
     String qtyStr = qtyController.text.trim();
+    String priceStr = priceController.text.trim();
     int? qty = int.tryParse(qtyStr);
+    double? price = priceStr.isEmpty ? null : double.tryParse(priceStr);
 
     // Validation
     bool isValid = true;
@@ -95,9 +99,10 @@ class _StockScreenState extends State<StockScreen> {
         _isSaving = true;
       });
 
-      await DatabaseService.addProduct(name, qty!);
+      await DatabaseService.addProduct(name, qty!, price);
       nameController.clear();
       qtyController.clear();
+      priceController.clear();
       setState(() {
         _nameError = null;
         _qtyError = null;
@@ -171,6 +176,19 @@ class _StockScreenState extends State<StockScreen> {
                         setDialogState(() {});
                       },
                     ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: priceController,
+                      decoration: InputDecoration(
+                        labelText: "Prix (FCFA) - optionnel",
+                        border: const OutlineInputBorder(),
+                        prefixIcon: const Icon(Icons.attach_money),
+                      ),
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) {
+                        setDialogState(() {});
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -201,6 +219,7 @@ class _StockScreenState extends State<StockScreen> {
     final product = products[index];
     nameController.text = product["name"];
     qtyController.text = product["quantity"].toString();
+    priceController.text = (product["price"] != null) ? product["price"].toString() : "";
 
     showDialog(
       context: context,
@@ -237,6 +256,19 @@ class _StockScreenState extends State<StockScreen> {
                         setDialogState(() {});
                       },
                     ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: priceController,
+                      decoration: InputDecoration(
+                        labelText: "Prix (FCFA) - optionnel",
+                        border: const OutlineInputBorder(),
+                        prefixIcon: const Icon(Icons.attach_money),
+                      ),
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) {
+                        setDialogState(() {});
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -245,6 +277,7 @@ class _StockScreenState extends State<StockScreen> {
                   onPressed: () {
                     nameController.clear();
                     qtyController.clear();
+                    priceController.clear();
                     Navigator.pop(context);
                   },
                   child: const Text("Annuler"),
@@ -253,6 +286,8 @@ class _StockScreenState extends State<StockScreen> {
                   onPressed: () async {
                     String name = nameController.text.trim();
                     int? qty = int.tryParse(qtyController.text.trim());
+                    String priceStr = priceController.text.trim();
+                    double? price = priceStr.isEmpty ? null : double.tryParse(priceStr);
 
                     if (name.isEmpty || qty == null || qty <= 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -269,9 +304,11 @@ class _StockScreenState extends State<StockScreen> {
                         product["id"],
                         name,
                         qty,
+                        price,
                       );
                       nameController.clear();
                       qtyController.clear();
+                      priceController.clear();
 
                       if (mounted) {
                         Navigator.pop(context);

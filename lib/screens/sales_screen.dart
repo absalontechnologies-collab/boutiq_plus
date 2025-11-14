@@ -109,7 +109,18 @@ class _SalesScreenState extends State<SalesScreen> {
                         child: Text('${p['name']} (stock: ${p['quantity']})'),
                       );
                     }).toList(),
-                    onChanged: (v) => setState(() => _selectedProductId = v),
+                    onChanged: (v) {
+                      setState(() => _selectedProductId = v);
+                      // Préremplir le prix si le produit a un prix défini
+                      if (v != null) {
+                        try {
+                          final prod = products.firstWhere((p) => p['id'] == v);
+                          if (prod['price'] != null && prod['price'] != '') {
+                            priceController.text = prod['price'].toString();
+                          }
+                        } catch (_) {}
+                      }
+                    },
                     decoration: const InputDecoration(labelText: 'Produit', border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 12),
