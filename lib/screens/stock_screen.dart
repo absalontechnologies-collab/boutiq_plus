@@ -431,7 +431,9 @@ class _StockScreenState extends State<StockScreen> {
                                   p["name"],
                                   style: const TextStyle(fontWeight: FontWeight.w600),
                                 ),
-                                subtitle: Text("Quantité : ${p["quantity"]} unités"),
+                                subtitle: Text(
+                                  "Quantité : ${p["quantity"]} unités${p["price"] != null ? ' • Prix : ${p["price"]} FCFA' : ''}",
+                                ),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [

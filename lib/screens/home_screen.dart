@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'stock_screen.dart';
 import 'debt_screen.dart';
 import 'sales_screen.dart';
+import '../services/database_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({Key? key}) : super(key: key);
@@ -62,8 +63,52 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _DashboardScreen extends StatelessWidget {
+class _DashboardScreen extends StatefulWidget {
   const _DashboardScreen({Key? key}) : super(key: key);
+
+  @override
+  State<_DashboardScreen> createState() => __DashboardScreenState();
+}
+
+class __DashboardScreenState extends State<_DashboardScreen> {
+  double _dailyRevenue = 0.0;
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDailyRevenue();
+  }
+
+  Future<void> _loadDailyRevenue() async {
+    try {
+      final today = DateTime.now();
+      final startOfDay = DateTime(today.year, today.month, today.day);
+      final endOfDay = startOfDay.add(const Duration(days: 1));
+      
+      final sales = await DatabaseService.getSalesByDateRange(
+        startOfDay.toIso8601String(),
+        endOfDay.toIso8601String(),
+      );
+      
+      double total = 0.0;
+      for (final sale in sales) {
+        final saleTotal = sale['total'];
+        if (saleTotal != null) {
+          total += (saleTotal is int ? saleTotal.toDouble() : saleTotal as double);
+        }
+      }
+      
+      setState(() {
+        _dailyRevenue = total;
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _isLoading = false;
+      });
+    }
+  }
 
   Widget _buildCard(BuildContext context,
       {required Color color,
@@ -127,6 +172,19 @@ class _DashboardScreen extends StatelessWidget {
               'Gestion facile pour boutiques à Dakar',
               style: TextStyle(fontSize: 14, color: Colors.black54),
             ),
+            const SizedBox(height: 20),
+
+            // KPI : Recettes du jour
+            _isLoading
+                ? const CircularProgressIndicator()
+                : _buildCard(
+                    context,
+                    color: Colors.amber,
+                    icon: Icons.trending_up,
+                    title: 'Recettes du jour',
+                    subtitle: '${_dailyRevenue.toStringAsFixed(0)} FCFA',
+                  ),
+            
             const SizedBox(height: 20),
 
             Column(
