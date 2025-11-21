@@ -1,8 +1,10 @@
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+import 'idatabase_service.dart';
 
-class DatabaseService {
+class DatabaseService implements IDatabaseService {
   static Database? _db;
+  static const int _defaultLowStockThreshold = 5;
 
   static Future<Database> get database async {
     if (_db != null) return _db!;
@@ -17,14 +19,15 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE IF NOT EXISTS products(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT,
             quantity INTEGER,
-            price REAL
+            price REAL,
+            category TEXT
           )
         ''');
 
@@ -63,6 +66,16 @@ class DatabaseService {
           )
         ''');
       },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          // Migration vers version 2 : ajout de la colonne category
+          try {
+            await db.execute('ALTER TABLE products ADD COLUMN category TEXT');
+          } catch (_) {
+            // Column already exists
+          }
+        }
+      },
       onOpen: (db) async {
         // Ensure tables exist for older DBs
         await db.execute('''
@@ -70,12 +83,19 @@ class DatabaseService {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT,
             quantity INTEGER,
-            price REAL
+            price REAL,
+            category TEXT
           )
         ''');
         // Add price column if not exists (migration for existing DBs)
         try {
           await db.execute('ALTER TABLE products ADD COLUMN price REAL');
+        } catch (_) {
+          // Column already exists
+        }
+        // Add category column if not exists (migration for existing DBs)
+        try {
+          await db.execute('ALTER TABLE products ADD COLUMN category TEXT');
         } catch (_) {
           // Column already exists
         }
@@ -122,29 +142,45 @@ class DatabaseService {
   // Products (original)
   // -----------------------
 
-  static Future<int> addProduct(String name, int quantity, [double? price]) async {
+  @override
+  Future<void> addProduct(String name, int quantity, double? price, [String? category]) async {
     final db = await database;
-    return await db.insert('products', {'name': name, 'quantity': quantity, 'price': price});
+    await db.insert('products', {
+      'name': name,
+      'quantity': quantity,
+      'price': price,
+      'category': category,
+    });
   }
 
-  static Future<List<Map<String, dynamic>>> getProducts() async {
+  @override
+  Future<List<Map<String, dynamic>>> getProducts() async {
     final db = await database;
     return await db.query('products');
   }
 
-  static Future<int> deleteProduct(int id) async {
+  @override
+  Future<void> deleteProduct(int id) async {
     final db = await database;
-    return await db.delete('products', where: 'id = ?', whereArgs: [id]);
+    await db.delete('products', where: 'id = ?', whereArgs: [id]);
   }
 
-  static Future<int> updateProduct(int id, String name, int quantity, [double? price]) async {
+  @override
+  Future<void> updateProduct(int id, String name, int quantity, double? price, [String? category]) async {
     final db = await database;
-    return await db.update(
+    await db.update(
       'products',
-      {'name': name, 'quantity': quantity, 'price': price},
+      {'name': name, 'quantity': quantity, 'price': price, 'category': category},
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  @override
+  Future<List<String>> getCategories() async {
+    final db = await database;
+    final result = await db.rawQuery('SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND category != ""');
+    return result.map((row) => row['category'] as String).toList()..sort();
   }
 
   // -----------------------
@@ -323,5 +359,80 @@ class DatabaseService {
     final newQty = currentQty - quantity;
     if (newQty < 0) throw Exception('Stock insuffisant');
     return await db.update('products', {'quantity': newQty}, where: 'id = ?', whereArgs: [productId]);
+  }
+
+  // -----------------------
+  // Insights & agrégats
+  // -----------------------
+
+  static Future<List<Map<String, dynamic>>> getLowStockProducts({int threshold = _defaultLowStockThreshold, int limit = 5}) async {
+    final db = await database;
+    return await db.query(
+      'products',
+      where: 'quantity <= ?',
+      whereArgs: [threshold],
+      orderBy: 'quantity ASC',
+      limit: limit,
+    );
+  }
+
+  static Future<List<Map<String, dynamic>>> getTopSellingProducts({int days = 30, int limit = 5}) async {
+    final db = await database;
+    final since = DateTime.now().subtract(Duration(days: days)).toIso8601String();
+    return await db.rawQuery('''
+      SELECT 
+        p.id,
+        p.name,
+        p.category,
+        SUM(s.quantity) AS soldQuantity,
+        SUM(s.total) AS totalSales
+      FROM sales s
+      INNER JOIN products p ON p.id = s.product_id
+      WHERE s.date >= ?
+      GROUP BY p.id, p.name, p.category
+      HAVING soldQuantity > 0
+      ORDER BY soldQuantity DESC
+      LIMIT ?
+    ''', [since, limit]);
+  }
+
+  static Future<Map<String, dynamic>> getStockOverview({int lowStockThreshold = _defaultLowStockThreshold}) async {
+    final db = await database;
+    final totalProductsRes = await db.rawQuery('SELECT COUNT(*) as count FROM products');
+    final categoriesRes = await db.rawQuery('''
+      SELECT COUNT(DISTINCT TRIM(category)) as count
+      FROM products
+      WHERE category IS NOT NULL AND TRIM(category) != ''
+    ''');
+    final lowStockRes = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM products WHERE quantity <= ?',
+      [lowStockThreshold],
+    );
+    final inventoryValueRes = await db.rawQuery(
+      'SELECT SUM(quantity * IFNULL(price, 0)) as total FROM products',
+    );
+
+    return {
+      'productCount': _asInt(totalProductsRes.first['count']),
+      'categoryCount': _asInt(categoriesRes.first['count']),
+      'lowStockCount': _asInt(lowStockRes.first['count']),
+      'inventoryValue': _asDouble(inventoryValueRes.first['total']),
+      'threshold': lowStockThreshold,
+    };
+  }
+
+  static int _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value) ?? 0;
+    return 0;
+  }
+
+  static double _asDouble(dynamic value) {
+    if (value is double) return value;
+    if (value is int) return value.toDouble();
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0.0;
+    return 0.0;
   }
 }

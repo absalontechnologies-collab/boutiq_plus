@@ -1,7 +1,28 @@
 import 'dart:convert';
 import 'dart:html' as html;
+import 'idatabase_service.dart';
 
-class DatabaseService {
+class DatabaseService implements IDatabaseService {
+  static const int _defaultLowStockThreshold = 5;
+  static List<Map<String, dynamic>> _decodeList(String? raw) {
+    if (raw == null) return <Map<String, dynamic>>[];
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return <Map<String, dynamic>>[];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getClients() async {
+    final raw = html.window.localStorage[_clientsKey];
+    return _decodeList(raw);
+  }
+
+  static Future<List<Map<String, dynamic>>> getSales() async {
+    final raw = html.window.localStorage[_salesKey];
+    return _decodeList(raw);
+  }
   static const String _productsKey = 'boutiq_products';
   static const String _clientsKey = 'boutiq_clients';
   static const String _salesKey = 'boutiq_sales';
@@ -11,16 +32,17 @@ class DatabaseService {
   // Products (original)
   // -----------------------
 
-  static Future<int> addProduct(String name, int quantity, [double? price]) async {
+  @override
+  Future<void> addProduct(String name, int quantity, double? price, [String? category]) async {
     final products = await getProducts();
     final nextId = (products.isEmpty) ? 1 : (products.map((p) => p['id'] as int).reduce((a, b) => a > b ? a : b) + 1);
-    final item = {'id': nextId, 'name': name, 'quantity': quantity, 'price': price};
+    final item = {'id': nextId, 'name': name, 'quantity': quantity, 'price': price, 'category': category};
     products.add(item);
     html.window.localStorage[_productsKey] = jsonEncode(products);
-    return nextId;
   }
 
-  static Future<List<Map<String, dynamic>>> getProducts() async {
+  @override
+  Future<List<Map<String, dynamic>>> getProducts() async {
     final raw = html.window.localStorage[_productsKey];
     if (raw == null) return <Map<String, dynamic>>[];
     try {
@@ -31,25 +53,39 @@ class DatabaseService {
     }
   }
 
-  static Future<int> deleteProduct(int id) async {
+  @override
+  Future<void> deleteProduct(int id) async {
     final products = await getProducts();
     products.removeWhere((p) => p['id'] == id);
     html.window.localStorage[_productsKey] = jsonEncode(products);
-    return 1;
+    // Pas de retour, conforme à l'interface
   }
 
-  static Future<int> updateProduct(int id, String name, int quantity, [double? price]) async {
+  @override
+  Future<void> updateProduct(int id, String name, int quantity, double? price, [String? category]) async {
     final products = await getProducts();
     for (var p in products) {
       if (p['id'] == id) {
         p['name'] = name;
         p['quantity'] = quantity;
         p['price'] = price;
+        if (category != null) p['category'] = category;
         break;
       }
     }
     html.window.localStorage[_productsKey] = jsonEncode(products);
-    return 1;
+  }
+  @override
+  Future<List<String>> getCategories() async {
+    final products = await getProducts();
+    final categories = <String>{};
+    for (var p in products) {
+      final cat = p['category'];
+      if (cat != null && cat is String && cat.isNotEmpty) {
+        categories.add(cat);
+      }
+    }
+    return categories.toList();
   }
 
   // -----------------------
@@ -66,25 +102,7 @@ class DatabaseService {
     return nextId;
   }
 
-  static Future<List<Map<String, dynamic>>> getClients() async {
-    final raw = html.window.localStorage[_clientsKey];
-    if (raw == null) return <Map<String, dynamic>>[];
-    try {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    } catch (_) {
-      return <Map<String, dynamic>>[];
-    }
-  }
-
-  static Future<Map<String, dynamic>?> getClient(int id) async {
-    final clients = await getClients();
-    try {
-      return clients.firstWhere((c) => c['id'] == id);
-    } catch (_) {
-      return null;
-    }
-  }
+  // Les méthodes statiques pour getClients/getSales sont supprimées car elles existent en instance
 
   static Future<int> updateClient(int id, String name, String? phone, String? address) async {
     final clients = await getClients();
@@ -126,7 +144,8 @@ class DatabaseService {
   // -----------------------
 
   static Future<int> addSale(int productId, int quantity, double unitPrice, int? clientId, String? date) async {
-    final products = await getProducts();
+    final db = DatabaseService();
+    final products = await db.getProducts();
     final prodIndex = products.indexWhere((p) => p['id'] == productId);
     if (prodIndex == -1) throw Exception('Produit introuvable');
     final currentQty = (products[prodIndex]['quantity'] is int)
@@ -163,18 +182,7 @@ class DatabaseService {
     return nextId;
   }
 
-  static Future<List<Map<String, dynamic>>> getSales() async {
-    final raw = html.window.localStorage[_salesKey];
-    if (raw == null) return <Map<String, dynamic>>[];
-    try {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      final all = decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      all.sort((a, b) => (b['date'] ?? '').toString().compareTo((a['date'] ?? '').toString()));
-      return all;
-    } catch (_) {
-      return <Map<String, dynamic>>[];
-    }
-  }
+  // La méthode statique getSales est supprimée car elle existe en instance
 
   static Future<List<Map<String, dynamic>>> getSalesByDateRange(String startIso, String endIso) async {
     final sales = await getSales();
@@ -294,5 +302,114 @@ class DatabaseService {
     } catch (_) {
       return <Map<String, dynamic>>[];
     }
+  }
+
+  // -----------------------
+  // Insights & agrégats
+  // -----------------------
+
+  static Future<List<Map<String, dynamic>>> getLowStockProducts({int threshold = _defaultLowStockThreshold, int limit = 5}) async {
+    final products = await DatabaseService().getProducts();
+    final sorted = products
+        .where((p) {
+          final qty = p['quantity'];
+          final value = (qty is int) ? qty : int.tryParse(qty.toString()) ?? 0;
+          return value <= threshold;
+        })
+        .toList()
+      ..sort((a, b) {
+        final aQty = (a['quantity'] is int) ? a['quantity'] as int : int.tryParse(a['quantity'].toString()) ?? 0;
+        final bQty = (b['quantity'] is int) ? b['quantity'] as int : int.tryParse(b['quantity'].toString()) ?? 0;
+        return aQty.compareTo(bQty);
+      });
+    return sorted.take(limit).toList();
+  }
+
+  static Future<List<Map<String, dynamic>>> getTopSellingProducts({int days = 30, int limit = 5}) async {
+    final since = DateTime.now().subtract(Duration(days: days));
+    final sales = await getSales();
+    final products = await DatabaseService().getProducts();
+    final aggregates = <int, Map<String, dynamic>>{};
+
+    for (final sale in sales) {
+      final dateRaw = sale['date'];
+      DateTime? saleDate;
+      if (dateRaw is String) {
+        try {
+          saleDate = DateTime.parse(dateRaw);
+        } catch (_) {}
+      }
+      saleDate ??= DateTime.now();
+      if (saleDate.isBefore(since)) continue;
+
+      final productId = sale['product_id'];
+      final quantity = _asInt(sale['quantity']);
+      final total = _asDouble(sale['total']);
+      if (productId is! int) continue;
+
+      aggregates.putIfAbsent(productId, () {
+        final product = products.firstWhere(
+          (p) => p['id'] == productId,
+          orElse: () => <String, dynamic>{},
+        );
+        return {
+          'id': productId,
+          'name': product['name'],
+          'category': product['category'],
+          'soldQuantity': 0,
+          'totalSales': 0.0,
+        };
+      });
+
+      aggregates[productId]!['soldQuantity'] = (_asInt(aggregates[productId]!['soldQuantity']) + quantity);
+      aggregates[productId]!['totalSales'] = (_asDouble(aggregates[productId]!['totalSales']) + total);
+    }
+
+    final list = aggregates.values.where((entry) => _asInt(entry['soldQuantity']) > 0).toList()
+      ..sort((a, b) => _asInt(b['soldQuantity']).compareTo(_asInt(a['soldQuantity'])));
+    return list.take(limit).toList();
+  }
+
+  static Future<Map<String, dynamic>> getStockOverview({int lowStockThreshold = _defaultLowStockThreshold}) async {
+    final products = await DatabaseService().getProducts();
+    final categories = <String>{};
+    int lowStockCount = 0;
+    double inventoryValue = 0.0;
+
+    for (final product in products) {
+      final cat = product['category'];
+      if (cat != null && cat is String && cat.trim().isNotEmpty) {
+        categories.add(cat.trim());
+      }
+      final qty = _asInt(product['quantity']);
+      final price = _asDouble(product['price']);
+      inventoryValue += qty * price;
+      if (qty <= lowStockThreshold) {
+        lowStockCount += 1;
+      }
+    }
+
+    return {
+      'productCount': products.length,
+      'categoryCount': categories.length,
+      'lowStockCount': lowStockCount,
+      'inventoryValue': inventoryValue,
+      'threshold': lowStockThreshold,
+    };
+  }
+
+  static int _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value) ?? 0;
+    return 0;
+  }
+
+  static double _asDouble(dynamic value) {
+    if (value is double) return value;
+    if (value is int) return value.toDouble();
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0.0;
+    return 0.0;
   }
 }
